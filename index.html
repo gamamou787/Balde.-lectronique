@@ -44,8 +44,17 @@ table.list th{font-size:12px;color:#5b6675}
 .lines .hd{font-size:11px;color:#5b6675}
 .x{background:none;border:0;color:#b3261e;font-size:18px;cursor:pointer}
 .grid2>*{min-width:0}
+@media(max-width:600px){#rTable{font-size:12px}#rTable th,#rTable td{padding:6px 3px}}
 .preview-wrap{overflow:auto;background:#cfd6df;padding:12px;border-radius:10px}
 .hidden{display:none!important}
+.kpi{background:#f3f7fb;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.kpi b{display:block;font-size:18px;margin-top:2px}
+.bars{display:flex;align-items:flex-end;gap:6px;height:150px;padding:0 2px}
+.bars .c{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+.bars .b{width:100%;background:#bcd5ee;border-radius:4px 4px 0 0;position:relative;min-height:1px}
+.bars .b i{position:absolute;left:0;right:0;bottom:0;background:var(--blue);border-radius:4px 4px 0 0}
+.bars small{font-size:11px;color:#5b6675;margin-top:4px}
+.leg{font-size:12px;color:#5b6675;margin-top:8px}.leg s{display:inline-block;width:10px;height:10px;background:#bcd5ee;text-decoration:none;margin:0 4px 0 0}.leg s.d{background:var(--blue);margin-left:12px}
 .small{font-size:12px;color:#5b6675}
 
 /* ===== Feuille de facture (A4) ===== */
@@ -98,6 +107,7 @@ table.list th{font-size:12px;color:#5b6675}
   <h1>🧾 Facturation</h1>
   <button data-v="Docs" class="on">Documents</button>
   <button data-v="Editor">+ Nouveau</button>
+  <button data-v="Reports">Rapports</button>
   <button data-v="Clients">Clients</button>
   <button data-v="Products">Produits</button>
   <button data-v="Settings">Paramètres</button>
@@ -167,6 +177,21 @@ table.list th{font-size:12px;color:#5b6675}
    <div class="preview-wrap"><div id="sheet"></div></div>
   </div>
  </div>
+</section>
+
+<!-- RAPPORTS -->
+<section id="viewReports" class="hidden">
+ <div class="card">
+  <h2>Rapport des ventes</h2>
+  <p class="small" style="margin-top:0">Seules les <b>factures</b> comptent (pas les proformas, devis ni bons de livraison). « Encaissé » = factures payées + acomptes versés.</p>
+  <div class="row"><div><label>Année</label><select id="rYear"></select></div>
+  <div><label>Produits vendus : mois</label><select id="rMonth"></select></div></div>
+  <div class="row" id="rKpi" style="margin-top:12px"></div>
+ </div>
+ <div class="card"><h2>Ventes par mois</h2><div id="rChart"></div>
+  <div style="overflow:auto;margin-top:10px"><table class="list" id="rTable"></table></div>
+  <div class="btns"><button class="btn sec" id="rCsv">⬇ Exporter en CSV</button></div></div>
+ <div class="card"><h2>Produits les plus vendus</h2><div style="overflow:auto"><table class="list" id="rTop"></table></div></div>
 </section>
 
 <!-- CLIENTS -->
@@ -362,9 +387,9 @@ const today=()=>new Date().toISOString().slice(0,10);
 
 /* ---------- navigation ---------- */
 function show(v){
-  ["Docs","Editor","Clients","Products","Settings"].forEach(x=>$("#view"+x).classList.toggle("hidden",x!==v));
+  ["Docs","Editor","Reports","Clients","Products","Settings"].forEach(x=>$("#view"+x).classList.toggle("hidden",x!==v));
   $$("header.top button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
-  if(v==="Docs")renderDocs(); if(v==="Clients")renderClients(); if(v==="Products")renderProducts(); if(v==="Settings")fillSettings();
+  if(v==="Docs")renderDocs(); if(v==="Reports")renderReports(); if(v==="Clients")renderClients(); if(v==="Products")renderProducts(); if(v==="Settings")fillSettings();
   scrollTo(0,0);
 }
 $$("header.top button").forEach(b=>b.onclick=()=>{ if(b.dataset.v==="Editor")newDoc(); else show(b.dataset.v) });
@@ -469,6 +494,45 @@ $("#docTable").addEventListener("click",e=>{
   if(b.dataset.p){const d=JSON.parse(JSON.stringify(db.docs.find(x=>x.id===b.dataset.p)));d.id=uid();d.number=nextNumber(d.type);d.date=today();d.paid=false;d.isNew=true;cur=d;openEditor()}
   if(b.dataset.x&&confirm("Supprimer ce document définitivement ?")){db.docs=db.docs.filter(d=>d.id!==b.dataset.x);save();renderDocs()}
 });
+
+/* ---------- rapports ---------- */
+const MOIS=["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
+$("#rMonth").innerHTML='<option value="">Toute l\'année</option>'+MOIS.map((m,i)=>`<option value="${i}">${m}</option>`).join("");
+["#rYear","#rMonth"].forEach(s=>$(s).addEventListener("input",renderReports));
+let rRows=[];
+function renderReports(){
+  const fac=db.docs.filter(d=>d.type==="FAC"&&d.date);
+  const cy=String(new Date().getFullYear());
+  const years=[...new Set(fac.map(d=>d.date.slice(0,4)).concat(cy))].sort().reverse();
+  const sel=$("#rYear"),prev=sel.value;
+  sel.innerHTML=years.map(y=>`<option>${y}</option>`).join("");
+  sel.value=years.includes(prev)?prev:cy;
+  const y=sel.value, inYear=fac.filter(d=>d.date.startsWith(y));
+  const m=Array.from({length:12},()=>({n:0,total:0,paid:0}));
+  inYear.forEach(d=>{const i=+d.date.slice(5,7)-1,t=totals(d).total;m[i].n++;m[i].total+=t;m[i].paid+=d.paid?t:Math.min(+d.dep||0,t)});
+  const S=m.reduce((a,x)=>({n:a.n+x.n,total:a.total+x.total,paid:a.paid+x.paid}),{n:0,total:0,paid:0});
+  $("#rKpi").innerHTML=[["Factures",S.n],["Total facturé",money(S.total)],["Encaissé",money(S.paid)],["Reste à encaisser",money(S.total-S.paid)]]
+    .map(k=>`<div class="kpi"><span class="small">${k[0]}</span><b>${k[1]}</b></div>`).join("");
+  const max=Math.max(1,...m.map(x=>x.total));
+  $("#rChart").innerHTML=`<div class="bars">${m.map((x,i)=>`<div class="c" title="${MOIS[i]} : ${money(x.total)}"><div class="b" style="height:${Math.round(x.total/max*100)}%"><i style="height:${x.total?Math.round(x.paid/x.total*100):0}%"></i></div><small>${MOIS[i].slice(0,3)}</small></div>`).join("")}</div>
+   <div class="leg"><s></s>Facturé<s class="d"></s>Encaissé</div>`;
+  rRows=m.map((x,i)=>[MOIS[i],x.n,x.total,x.paid,x.total-x.paid]);
+  $("#rTable").innerHTML=`<tr><th>Mois</th><th style="text-align:right">Factures</th><th style="text-align:right">Facturé</th><th style="text-align:right">Encaissé</th><th style="text-align:right">Reste</th></tr>`+
+   rRows.map(r=>`<tr><td>${r[0]}</td><td style="text-align:right">${r[1]}</td><td style="text-align:right">${money(r[2])}</td><td style="text-align:right">${money(r[3])}</td><td style="text-align:right">${money(r[4])}</td></tr>`).join("")+
+   `<tr style="font-weight:bold"><td>Total ${y}</td><td style="text-align:right">${S.n}</td><td style="text-align:right">${money(S.total)}</td><td style="text-align:right">${money(S.paid)}</td><td style="text-align:right">${money(S.total-S.paid)}</td></tr>`;
+  const mo=$("#rMonth").value, agg={};
+  inYear.filter(d=>mo===""||+d.date.slice(5,7)-1===+mo).forEach(d=>d.lines.forEach(l=>{
+    const k=(l.desc||"").trim().toLowerCase(); if(!k)return;
+    const a=agg[k]||(agg[k]={name:l.desc.trim(),qty:0,amt:0}); a.qty+=+l.qty||0; a.amt+=(+l.qty||0)*(+l.price||0)}));
+  const top=Object.values(agg).sort((a,b)=>b.amt-a.amt).slice(0,10);
+  $("#rTop").innerHTML=`<tr><th>Produit</th><th style="text-align:right">Quantité</th><th style="text-align:right">Montant (avant remise)</th></tr>`+
+   (top.map(t=>`<tr><td>${esc(t.name)}</td><td style="text-align:right">${t.qty}</td><td style="text-align:right">${money(t.amt)}</td></tr>`).join("")||`<tr><td colspan="3" class="small">Aucune vente sur cette période.</td></tr>`);
+}
+$("#rCsv").onclick=()=>{
+  const y=$("#rYear").value,q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const csv="\ufeff"+["Mois;Factures;Facturé;Encaissé;Reste"].concat(rRows.map(r=>r.map(q).join(";"))).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="ventes-"+y+".csv";a.click();
+};
 
 /* ---------- clients ---------- */
 function renderClients(){
