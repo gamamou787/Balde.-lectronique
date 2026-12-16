@@ -97,7 +97,7 @@ table.list th{font-size:12px;color:#5b6675}
   main{padding:0;max-width:none}
   #viewEditor,.grid2,.grid2>div{display:block!important;padding:0;margin:0}
   .preview-wrap{background:#fff;padding:0;overflow:visible}
-  .items td{height:26px!important;padding:2px 6px!important}.sig{min-height:0!important;margin-top:8px!important}.sig img{max-height:80px!important}.sh-title{margin:10px 0 8px!important}.sh-title h3{font-size:46px!important}.cli{margin:8px 0 14px!important}.sh-logo{height:84px!important}
+  .items td{height:26px!important;padding:2px 6px!important}.sig{min-height:0!important;margin-top:8px!important}.sig img{max-height:80px!important}.sh-title{margin:10px 0 8px!important}.cli{margin:8px 0 14px!important}.sh-logo{height:84px!important}
   #sheet{zoom:1!important;width:200mm;min-height:0!important;margin:0 auto;padding:8mm 10mm;box-shadow:none;page-break-inside:avoid}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
@@ -345,7 +345,7 @@ function renderSheet(d){
   const dep=t.dep?`<tr><td colspan="3" class="sub"></td><td class="sub">Acompte versé</td><td class="sub">- ${money(t.dep)}</td></tr>
      <tr><td colspan="3" class="sub"></td><td class="sub"><b>Reste à payer</b></td><td class="sub"><b>${money(t.rest)}</b></td></tr>`:"";
   const title=TYPES[d.type]||"Facture";
-  const tsz=title.length>10?42:58;
+  const tsz=title.length>10?34:58;
   const cl=d.client||{};
   const showStamp=true;
   return `
@@ -357,7 +357,7 @@ function renderSheet(d){
     <div class="sh-contact"><b>${esc(c.name)}</b>${[c.addr,c.tel?"Tél : "+c.tel:"",c.mail,c.web].filter(Boolean).map(x=>"<br>"+esc(x)).join("")}</div>
   </div>
   <div class="sh-title">
-    <h3 style="font-size:${tsz}px">${esc(title)}</h3>
+    <h3 style="font-size:${tsz}px;white-space:nowrap">${esc(title)}</h3>
     <table class="meta">
       <tr><td class="h">N° ${d.type==="FAC"?"FACTURE":d.type==="PRO"?"PROFORMA":d.type==="DEV"?"DEVIS":"BL"}</td><td class="h">DATE</td></tr>
       <tr><td>${esc(d.number)}</td><td>${fmtDate(d.date)}</td></tr>
@@ -443,7 +443,7 @@ $("#lines").addEventListener("click",e=>{
 });
 $("#addLine").onclick=()=>{cur.lines.push(blankLine());renderLines();refresh()};
 const bind=(id,fn)=>$(id).addEventListener("input",()=>{fn();refresh()});
-bind("#dType",()=>{const old=cur.type;cur.type=$("#dType").value;if(cur.isNew&&$("#dNum").value===cur.number){cur.number=nextNumber(cur.type);$("#dNum").value=cur.number}});
+bind("#dType",()=>{const old=cur.type;cur.type=$("#dType").value;if($("#dNum").value===cur.number){cur.number=nextNumber(cur.type);$("#dNum").value=cur.number}});
 bind("#dNum",()=>cur.number=$("#dNum").value); bind("#dDate",()=>cur.date=$("#dDate").value); bind("#dObj",()=>cur.object=$("#dObj").value);
 bind("#cName",()=>cur.client.name=$("#cName").value); bind("#cComp",()=>cur.client.comp=$("#cComp").value);
 bind("#cAddr",()=>cur.client.addr=$("#cAddr").value); bind("#cTel",()=>cur.client.tel=$("#cTel").value);
