@@ -59,6 +59,8 @@ table.list th{font-size:12px;color:#5b6675}
 .pay{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0;font-size:14px}
 .offline{background:#b3261e;color:#fff;font-size:12px;border-radius:12px;padding:2px 8px}
 .late{color:#b3261e;font-weight:600}
+.warr{margin-top:8px;font-size:12px;line-height:1.4;font-style:italic}
+.warr b{font-style:normal}
 .thumb{width:110px;height:74px;border:1px dashed #b7c2d0;border-radius:6px;display:flex;align-items:center;justify-content:center;background:#fafbfd;font-size:11px;color:#8a96a6;text-align:center}
 .thumb img{max-width:100%;max-height:100%}
 .kpi{background:var(--tint3,#f3f7fb);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
@@ -177,6 +179,10 @@ table.list th{font-size:12px;color:#5b6675}
     <div class="row" style="margin-top:10px">
       <div><label>Remise (%)</label><input id="dDisc" type="number" min="0" max="100" step="any"></div>
       <div><label>TVA (%)</label><input id="dTva" type="number" min="0" step="any"></div>
+    </div>
+    <div class="row" style="margin-top:6px">
+     <div><label>Durée de la garantie <span class="small">(facture, proforma, bon de livraison)</span></label><select id="dWar"></select></div>
+     <div id="dWarBox" class="hidden"><label>Durée (à saisir)</label><input id="dWarOther" placeholder="Ex : 10 jours"></div>
     </div>
     <label>Notes / conditions (apparaît en bas)</label>
     <textarea id="dNotes" rows="2" placeholder="Ex : Garantie 12 mois. Paiement à la livraison."></textarea>
@@ -320,9 +326,15 @@ table.list th{font-size:12px;color:#5b6675}
    <div class="row">
     <div><label>Devise (ex : GNF, FCFA, €)</label><input id="s_cur"></div>
     <div><label>TVA par défaut (%)</label><input id="s_tva" type="number" min="0" step="any"></div>
-    <div><label>Garantie par défaut (ex : 12 mois)</label><input id="s_warr"></div>
+    <div><label>Durée de garantie par défaut (ex : 7 jours)</label><input id="s_warr" placeholder="Vide = aucune garantie par défaut"></div>
     <div><label>Indicatif pays (pour WhatsApp)</label><input id="s_cc" placeholder="224"></div>
    </div>
+   <label>Phrase de garantie <span class="small">— « {durée} » sera remplacé par la durée choisie dans chaque facture</span></label>
+   <select id="s_wpick"></select>
+   <textarea id="s_wtext" rows="2" style="margin-top:6px"></textarea>
+   <label>Exclusions de garantie <span class="small">(laisser vide pour ne rien afficher)</span></label>
+   <select id="s_epick"></select>
+   <textarea id="s_wexcl" rows="2" style="margin-top:6px"></textarea>
    <div class="row">
     <div><label>Message de remerciement</label><input id="s_thanks"></div>
     <div><label>Slogan (bas de page)</label><input id="s_slogan"></div>
@@ -373,7 +385,7 @@ const KEY="facturation_v1";
 const TYPES={FAC:"Facture",PRO:"Facture proforma",DEV:"Devis",BL:"Bon de livraison"};
 
 const defaults=()=>({
-  company:{name:"Mon entreprise",addr:"",tel:"",mail:"",web:"",rccm:"",nif:"",rib:"",warranty:"",
+  company:{name:"Mon entreprise",addr:"",tel:"",mail:"",web:"",rccm:"",nif:"",rib:"",warranty:"7 jours",warrantyText:"Nous assurons vos achats avec une garantie de {durée} à compter de la date de réception.",warrantyExcl:"La garantie ne couvre pas les chocs, les courts-circuits sur la carte mère ni tout autre défaut non lié à une erreur de fabrication.",
     slogan:"",thanks:"Nous vous remercions de votre confiance",cur:"GNF",tva:0,logo:"",stamp:"",stampOpts:null,color:"#2e75b6",cc:"224",sigL:"Le Gérant",sigR:"Le Client"},
   clients:[],products:[],docs:[],counters:{}
 });
@@ -381,7 +393,8 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 db=Object.assign(defaults(),db||{}); db.company=Object.assign(defaults().company,db.company);
 if(!db.setup&&(db.docs.length||db.clients.length||db.products.length||db.company.name!=="Mon entreprise"))db.setup=true;
-db.v=5;
+if(!db.warrMig){if(!db.company.warranty)db.company.warranty="7 jours";db.warrMig=true}
+db.v=6;
 db.docs.forEach(d=>{ // anciens documents : "payé"/acompte -> liste de paiements
   if(!Array.isArray(d.payments)){
     d.payments=[];const t=totals(d).total;
@@ -439,6 +452,14 @@ function totals(d){
 function paidAmt(d){return (d.payments||[]).reduce((a,p)=>a+(+p.amount||0),0)}
 function payState(d){const t=totals(d);return t.total>0&&t.rest<=0.5?"paid":t.paid>0?"partial":"unpaid"}
 
+/* ---------- garantie ---------- */
+function warrantyBlock(d){
+  if(d.type==="DEV"||!d.warranty||!String(d.warranty).trim())return "";
+  const c=db.company,t=(c.warrantyText||"").replace(/\{dur[ée]e\}/gi,String(d.warranty).trim()).trim(),e=(c.warrantyExcl||"").trim();
+  if(!t&&!e)return "";
+  return `<div class="warr">${t?`<div><b>Garantie :</b> ${esc(t)}</div>`:""}${e?`<div>${esc(e)}</div>`:""}</div>`;
+}
+
 /* ---------- rendu de la facture ---------- */
 function renderSheet(d){
   const c=db.company, t=totals(d), rows=[];
@@ -490,6 +511,7 @@ function renderSheet(d){
     </tfoot>
   </table>
   <div class="words">Arrêté le présent document à la somme de : <b>${cap(words(t.total))} ${esc(c.cur)}</b>.</div>
+  ${warrantyBlock(d)}
   ${d.notes?`<div class="notes">${esc(d.notes)}</div>`:""}
   <div class="sig"><div>${esc(c.sigL)}${showStamp&&c.stamp?`<img src="${c.stamp}">`:""}</div><div>${esc(c.sigR)}</div></div>
   ${c.slogan?`<div class="sh-foot">${esc(c.slogan)}</div>`:""}`;
@@ -529,7 +551,7 @@ function show(v){
 $$("header.top button").forEach(b=>b.onclick=()=>{ if(b.dataset.v==="Editor")newDoc(); else show(b.dataset.v) });
 
 /* ---------- éditeur ---------- */
-const blankLine=()=>({desc:"",qty:1,price:"",serial:"",warranty:db.company.warranty||""});
+const blankLine=()=>({desc:"",qty:1,price:"",serial:"",warranty:""});
 let cur=null;
 function nextNumber(type){
   const y=new Date().getFullYear(), k=type+y;
@@ -537,7 +559,7 @@ function nextNumber(type){
 }
 function newDoc(type="FAC"){
   cur={id:uid(),type,number:nextNumber(type),date:today(),object:"",client:{name:"",comp:"",addr:"",tel:""},
-    lines:[blankLine()],disc:0,tva:db.company.tva||0,notes:"",payments:[],isNew:true};
+    lines:[blankLine()],disc:0,tva:db.company.tva||0,notes:"",payments:[],warranty:db.company.warranty||"",isNew:true};
   openEditor();
 }
 function editDoc(id){cur=JSON.parse(JSON.stringify(db.docs.find(d=>d.id===id)));cur.isNew=false;openEditor()}
@@ -548,20 +570,33 @@ function openEditor(){
   $("#dType").value=cur.type; $("#dNum").value=cur.number; $("#dDate").value=cur.date; $("#dObj").value=cur.object;
   $("#dClientSel").innerHTML=`<option value="">— Nouveau / saisie libre —</option>`+db.clients.map(c=>`<option value="${c.id}">${esc(c.comp||c.name)}</option>`).join("");
   $("#cName").value=cur.client.name; $("#cComp").value=cur.client.comp; $("#cAddr").value=cur.client.addr; $("#cTel").value=cur.client.tel;
-  $("#dDisc").value=cur.disc; $("#dTva").value=cur.tva; $("#dNotes").value=cur.notes;
+  $("#dDisc").value=cur.disc; $("#dTva").value=cur.tva; $("#dNotes").value=cur.notes;warUi();
   $("#bConv").classList.toggle("hidden",cur.type==="FAC"||cur.isNew);
   renderLines(); refresh();
 }
 function fit(){const w=document.querySelector(".preview-wrap");if(!w||!w.clientWidth)return;document.documentElement.style.setProperty("--z",Math.min(1,(w.clientWidth-24)/794).toFixed(3))}
 addEventListener("resize",fit);
 function refresh(){fit();themeVars($("#sheet"));$("#sheet").innerHTML=renderSheet(cur);renderPay()}
+const WAR=["7 jours","15 jours","1 mois","3 mois","6 mois","1 an","2 ans"];
+(()=>{const s=$("#dWar");[["","Aucune garantie"],...WAR.map(x=>[x,x]),["__other","Autre durée…"]].forEach(([v,t])=>{const o=document.createElement("option");o.value=v;o.textContent=t;s.appendChild(o)})})();
+function warUi(){
+  const w=cur.warranty||"",known=w===""||WAR.includes(w);
+  $("#dWar").value=known?w:"__other";$("#dWarBox").classList.toggle("hidden",known);$("#dWarOther").value=known?"":w;
+}
+$("#dWar").addEventListener("change",()=>{
+  const v=$("#dWar").value;
+  if(v==="__other"){$("#dWarBox").classList.remove("hidden");cur.warranty=$("#dWarOther").value;setTimeout(()=>$("#dWarOther").focus(),30)}
+  else{$("#dWarBox").classList.add("hidden");cur.warranty=v}
+  refresh();
+});
+$("#dWarOther").addEventListener("input",()=>{cur.warranty=$("#dWarOther").value;refresh()});
 function renderLines(){
   $("#lines").innerHTML=cur.lines.map((l,i)=>`<div class="blk"><div class="ln">
     <input list="plist" data-i="${i}" data-f="desc" value="${esc(l.desc)}" placeholder="Désignation">
     <input type="number" min="0" step="any" data-i="${i}" data-f="qty" value="${esc(l.qty)}">
     <input type="number" min="0" step="any" data-i="${i}" data-f="price" value="${esc(l.price)}" placeholder="0">
     <button class="x" data-del="${i}" title="Supprimer">×</button></div>
-    <div class="ln2"><input data-i="${i}" data-f="serial" value="${esc(l.serial)}" placeholder="N° de série (facultatif)"><input data-i="${i}" data-f="warranty" value="${esc(l.warranty)}" placeholder="Garantie (ex : 12 mois)"></div></div>`).join("")+
+    <div class="ln2"><input data-i="${i}" data-f="serial" value="${esc(l.serial)}" placeholder="N° de série (facultatif)"><input data-i="${i}" data-f="warranty" value="${esc(l.warranty)}" placeholder="Garantie de cet article (si différente)"></div></div>`).join("")+
     `<datalist id="plist">${db.products.map(p=>`<option value="${esc(p.name)}">${money(p.price)}</option>`).join("")}</datalist>`;
 }
 $("#lines").addEventListener("input",e=>{
@@ -813,7 +848,7 @@ $("#addProd").onclick=()=>{
 $("#prodTable").addEventListener("click",e=>{const x=e.target.dataset.x;if(x){db.products=db.products.filter(p=>p.id!==x);save();renderProducts()}});
 
 /* ---------- paramètres ---------- */
-const SF={name:"#s_name",addr:"#s_addr",tel:"#s_tel",mail:"#s_mail",web:"#s_web",rccm:"#s_rccm",nif:"#s_nif",rib:"#s_rib",slogan:"#s_slogan",thanks:"#s_thanks",cur:"#s_cur",tva:"#s_tva",warranty:"#s_warr",cc:"#s_cc",sigL:"#s_sigL",sigR:"#s_sigR",color:"#s_color"};
+const SF={name:"#s_name",addr:"#s_addr",tel:"#s_tel",mail:"#s_mail",web:"#s_web",rccm:"#s_rccm",nif:"#s_nif",rib:"#s_rib",slogan:"#s_slogan",thanks:"#s_thanks",cur:"#s_cur",tva:"#s_tva",warranty:"#s_warr",warrantyText:"#s_wtext",warrantyExcl:"#s_wexcl",cc:"#s_cc",sigL:"#s_sigL",sigR:"#s_sigR",color:"#s_color"};
 const STF={top:"#st_top",bottom:"#st_bottom",title:"#st_title",l1:"#st_l1",l2:"#st_l2",color:"#st_color"};
 function autoStamp(){
   const c=db.company;
@@ -857,7 +892,7 @@ function fillSettings(){
   renderPrev();
 }
 const sampleDoc=()=>({type:"FAC",number:"001",date:today(),object:"Exemple d'aperçu",client:{name:"",comp:"Client exemple",addr:"Adresse du client",tel:"6xx xx xx xx"},
-  lines:[{desc:"Produit exemple",qty:1,price:150000,serial:"",warranty:db.company.warranty||""}],disc:0,tva:db.company.tva||0,notes:"",payments:[]});
+  lines:[{desc:"Produit exemple",qty:1,price:150000,serial:"",warranty:""}],disc:0,tva:db.company.tva||0,notes:"",payments:[],warranty:db.company.warranty||"7 jours"});
 function renderPrev(){
   const el=$("#sheetPrev");if(!el)return;
   const w=el.parentElement.clientWidth;
@@ -875,6 +910,23 @@ for(const k in SF)$(SF[k]).addEventListener("input",()=>{
   if(k==="color")applyTheme();
   touched();renderPrev();
 });
+const WPHRASES=[
+ "Nous assurons vos achats avec une garantie de {durée} à compter de la date de réception.",
+ "Garantie {durée} contre tout défaut de fabrication, à compter de la date d'achat.",
+ "Les produits vendus sont garantis {durée} sur présentation de cette facture.",
+ "Garantie {durée} pièces et main-d'œuvre, à compter de la date de la facture."];
+const EPHRASES=[
+ "La garantie ne couvre pas les chocs, les courts-circuits sur la carte mère ni tout autre défaut non lié à une erreur de fabrication.",
+ "La garantie ne couvre pas les dommages dus aux chocs, à l'humidité, aux surtensions électriques ni à une mauvaise utilisation.",
+ "Sont exclus de la garantie : l'usure normale, les logiciels et virus, et les pannes causées par le client.",
+ ""];
+function fillPick(sel,list,target,first){
+  const s=$(sel);const f=document.createElement("option");f.value="";f.textContent=first;s.appendChild(f);
+  list.forEach((t,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=t||"— Aucune exclusion —";s.appendChild(o)});
+  s.addEventListener("change",()=>{if(s.value==="")return;const i=$(target);i.value=list[+s.value];i.dispatchEvent(new Event("input"));s.value=""});
+}
+fillPick("#s_wpick",WPHRASES,"#s_wtext","Choisir une phrase toute prête…");
+fillPick("#s_epick",EPHRASES,"#s_wexcl","Choisir des exclusions toutes prêtes…");
 (()=>{const box=$("#swatches");[["#2e75b6","Bleu"],["#0b7a4b","Vert"],["#c62828","Rouge"],["#e8590c","Orange"],["#6a1b9a","Violet"],["#37474f","Gris foncé"],["#f2b705","Jaune"]].forEach(([c,n])=>{
   const b=document.createElement("button");b.type="button";b.title=n;b.setAttribute("aria-label",n);
   b.style.cssText="width:30px;height:30px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #b7c2d0;cursor:pointer;background:"+c;
