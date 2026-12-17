@@ -1,6 +1,7 @@
 {
-  "name": "Facturation BALDÉ Électronique",
+  "name": "Facturation",
   "short_name": "Facturation",
+  "description": "Factures, proformas, devis et bons de livraison personnalisables",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#ffffff",
